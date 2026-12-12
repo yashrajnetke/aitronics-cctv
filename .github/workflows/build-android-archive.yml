@@ -31,9 +31,11 @@ jobs:
         shell: bash
         run: |
           echo "Android SDK: $ANDROID_HOME"
-          command -v sdkmanager
+          ls -la "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
           if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -d "$ANDROID_HOME/build-tools/35.0.0" ]]; then
-            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
+            test -n "$SDKMANAGER"
+            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-35' 'build-tools;35.0.0'
           fi
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
       - uses: gradle/actions/setup-gradle@v4
