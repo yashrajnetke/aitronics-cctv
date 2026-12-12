@@ -1,0 +1,48 @@
+name: Build AItronics v0.2.6 APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - AItronics-v0.2.6-source.zip
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract exact Android source
+        shell: bash
+        run: |
+          test -f AItronics-v0.2.6-source.zip
+          mkdir -p build-source
+          unzip -q AItronics-v0.2.6-source.zip -d build-source
+          ROOT=$(find build-source -name settings.gradle.kts -print -quit)
+          test -n "$ROOT"
+          echo "PROJECT_DIR=$(dirname "$ROOT")" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile and unit test
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Verify APK exists and record checksum
+        run: |
+          mkdir -p output
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" output/AItronics-v0.2.6-debug.apk
+          cd output
+          sha256sum AItronics-v0.2.6-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AItronics-v0.2.6-debug
+          path: output/
+          if-no-files-found: error
