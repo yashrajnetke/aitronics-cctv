@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - AItronics-v0.2.6-source.zip
+      - .github/workflows/build-android-archive.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,8 +27,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Use runner Android SDK
+        shell: bash
+        run: |
+          echo "Android SDK: $ANDROID_HOME"
+          command -v sdkmanager
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -d "$ANDROID_HOME/build-tools/35.0.0" ]]; then
+            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
