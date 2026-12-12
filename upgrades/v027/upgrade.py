@@ -119,3 +119,55 @@ class ReliabilityTest {
     @Test fun distinctChannelsAndPorts() { assertNotEquals(Reliability.streamKey("rtsp://192.168.1.88/a"),Reliability.streamKey("rtsp://192.168.1.88/b")); assertNotEquals(Reliability.streamKey("rtsp://192.168.1.88/a"),Reliability.streamKey("rtsp://192.168.1.88:8554/a")) }
 }
 ''')
+
+
+# Use the phone's existing Wi-Fi; credentials belong to Android, not this app.
+change(poe,'import android.net.wifi.WifiNetworkSuggestion\n','')
+change(poe,'    private lateinit var ssid: EditText\n    private lateinit var psk: EditText\n','')
+change(poe,'''        add(text("Connect Wi-Fi", 21f).apply { setTypeface(null, Typeface.BOLD) })
+        ssid = field("Wi-Fi SSID (network name)"); add(ssid)
+        psk = field("Wi-Fi PSK (WPA2 password)", true); add(psk)
+        connect = button("Connect Wi-Fi") { connectWifi() }; add(connect)
+        add(button("Open Wi-Fi settings / choose network") { openWifiSettings() })
+        add(text("Android must approve network changes. If the camera Wi-Fi has no internet, stay connected and disable mobile data temporarily if needed. Camera login and HTTPS certificate checks remain in your browser.", 13f, muted))''','''        add(text("Connect Wi-Fi", 21f).apply { setTypeface(null, Typeface.BOLD) })
+        connect = button("Connect Wi-Fi") { checkCamera(true) }; add(connect)
+        add(button("Open Wi-Fi settings / choose network") { openWifiSettings() })
+        add(text("AItronics automatically uses connected Wi-Fi or Ethernet. No Wi-Fi name or password is required. If needed, choose a saved network in Android settings. Your browser verifies HTTPS and camera login.", 13f, muted))''')
+change(poe,'''                val network = cm.activeNetwork ?: return@runCatching "No active network. Connect to camera Wi-Fi first."
+                val caps = cm.getNetworkCapabilities(network) ?: return@runCatching "Network unavailable. Connect to camera Wi-Fi first."
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                    return@runCatching "Active network is not Wi-Fi/Ethernet. Join the camera Wi-Fi; disable mobile data or VPN temporarily if necessary."
+                }
+                network.socketFactory.createSocket().use { socket ->
+                    socket.connect(InetSocketAddress(target, PoeConfig.PORT), 2500)
+                }
+                null // TCP reachability only; browser verifies HTTPS and authentication.''','''                // Prefer the default network, but also find connected local Wi-Fi
+                // when Android uses mobile data for internet connectivity.
+                val networks = (listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()).distinct()
+                    .filter { network ->
+                        val caps = cm.getNetworkCapabilities(network)
+                        caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) &&
+                            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    }
+                if (networks.isEmpty()) return@runCatching "No connected Wi-Fi or Ethernet. Choose a saved network in Android Wi-Fi settings."
+                val reachable = networks.any { network ->
+                    runCatching {
+                        network.socketFactory.createSocket().use { socket ->
+                            socket.connect(InetSocketAddress(target, PoeConfig.PORT), 2500)
+                        }
+                    }.isSuccess
+                }
+                if (reachable) null else "Camera port unreachable on connected Wi-Fi/Ethernet. Check PoE power, IP address and network isolation."''')
+change(poe,'status.text = result ?: "Camera port reachable. Browser will verify HTTPS."','status.text = result ?: "Camera port reachable on connected network. Browser will verify HTTPS."')
+s=poe.read_text()
+start=s.index('    private fun connectWifi() {')
+end=s.index('    private fun openWifiSettings() {',start)
+s=s[:start]+s[end:]
+start=s.index('    @Deprecated("Legacy activity result for system Wi-Fi approval")')
+end=s.index('    override fun onSaveInstanceState',start)
+s=s[:start]+s[end:]
+s=s.replace('    override fun onDestroy() { psk.text.clear(); super.onDestroy() }\n    companion object { private const val WIFI_ADD = 88 }\n','')
+poe.write_text(s)
+assert 'WifiNetworkSuggestion' not in s and 'psk' not in s and 'ssid' not in s
+assert 'cm.allNetworks' in s and 'network.socketFactory' in s
