@@ -55,7 +55,7 @@ jobs:
           cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" output/AItronics-v0.2.8-debug.apk
           cd output
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging AItronics-v0.2.8-debug.apk > apk-info.txt
-          grep -F "name='com.aitronics.cctv' versionCode='10' versionName='0.2.7'" apk-info.txt
+          grep -F "name='com.aitronics.cctv' versionCode='10' versionName='0.2.8'" apk-info.txt
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs AItronics-v0.2.8-debug.apk > signature.txt
           sha256sum AItronics-v0.2.8-debug.apk > SHA256SUMS.txt
           echo "$GITHUB_SHA" > commit.txt
