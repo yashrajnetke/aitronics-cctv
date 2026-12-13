@@ -137,6 +137,9 @@ class AnimatedCameraView(context: Context): View(context) {
     private val p=Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect=RectF()
     private val antenna=Path()
+    private val housing=Path()
+    private val ledColumns=floatArrayOf(60f,100f)
+    private val lowerLeds=floatArrayOf(69f,80f,91f)
     private var phase=0f
     private var animator:ValueAnimator?=null
     init {
@@ -147,7 +150,7 @@ class AnimatedCameraView(context: Context): View(context) {
         val visible=isAttachedToWindow && isShown && windowVisibility==VISIBLE && enabled
         if(visible && animator==null) {
             animator=ValueAnimator.ofFloat(0f,1f).apply {
-                duration=5400L
+                duration=7200L
                 repeatCount=ValueAnimator.INFINITE
                 interpolator=LinearInterpolator()
                 addUpdateListener { phase=it.animatedValue as Float; invalidate() }
@@ -191,13 +194,15 @@ class AnimatedCameraView(context: Context): View(context) {
         c.save(); c.translate((width-160f*scale)/2,(height-144f*scale)/2); c.scale(scale,scale)
         val theta=phase*2f*Math.PI.toFloat()
         val pan=sin(theta)
+        val tilt=0.5f*(1f-cos(theta*2f))
         // Soft brand-colored backdrop and calm, seamless scan indicator.
-        circle(c,80f,73f,62f,0xFFEAF2FF)
+        circle(c,80f,73f,62f,0xFFF1F6FF)
+        circle(c,80f,73f,51f,0xFFEAF2FF)
         p.shader=null; p.style=Paint.Style.STROKE; p.strokeWidth=1.5f
         p.strokeCap=Paint.Cap.ROUND; p.color=color(0xFFB7CEF7)
         rect.set(23f,16f,137f,130f)
-        c.drawArc(rect,205f+pan*24f,38f,false,p)
-        c.drawArc(rect,25f+pan*24f,38f,false,p)
+        c.drawArc(rect,215f+pan*18f,26f,false,p)
+        c.drawArc(rect,35f+pan*18f,26f,false,p)
         p.style=Paint.Style.FILL
         oval(c,43f,128f,117f,136f,0x1D2354D3)
         // Mounting bracket and antenna remain stationary.
@@ -209,27 +214,29 @@ class AnimatedCameraView(context: Context): View(context) {
         p.color=color(0xFFFDFEFF); p.strokeWidth=3.5f; c.drawPath(antenna,p); p.style=Paint.Style.FILL
         // Fixed white weatherproof body.
         gradient(c,61f,15f,99f,36f,9f,0xFFFFFFFF,0xFFD1DCEB)
-        gradient(c,39f,29f,121f,79f,23f,0xFFFFFFFF,0xFFC3D0E1)
-        fill(c,43f,67f,117f,82f,7f,0xFF95A9C2)
-        fill(c,47f,71f,113f,82f,5f,0xFF26364C)
-        // PTZ head: lens and LED assembly move as one rigid module.
-        c.save(); c.translate(pan*8f,0f)
-        gradient(c,43f,77f,117f,126f,22f,0xFF344257,0xFF101B2B)
+        housing.reset(); housing.moveTo(44f,72f); housing.cubicTo(44f,44f,55f,29f,68f,28f); housing.lineTo(92f,28f); housing.cubicTo(105f,29f,116f,44f,116f,72f); housing.quadTo(80f,79f,44f,72f); housing.close()
+        p.color=Color.WHITE; p.shader=LinearGradient(43f,29f,120f,78f,color(0xFFFFFFFF),color(0xFFBFCBDC),Shader.TileMode.CLAMP); c.drawPath(housing,p); p.shader=null
+        p.style=Paint.Style.STROKE; p.strokeWidth=0.7f; p.color=color(0xFFB9C7D9); c.drawPath(housing,p); p.style=Paint.Style.FILL
+        fill(c,45f,71f,115f,82f,6f,0xFF26364C)
+        // Stationary outer gimbal; the optical face moves within its curved shell.
+        gradient(c,43f,77f,117f,128f,23f,0xFF344257,0xFF101B2B)
+        c.save(); c.translate(pan*5f,tilt*2f); c.scale(1f-0.12f*kotlin.math.abs(pan),1f-0.04f*tilt,80f,101f)
         gradient(c,53f,81f,107f,121f,15f,0xFF263B51,0xFF0E1727)
         circle(c,80f,100f,16f,0xFF8190A5)
         circle(c,80f,100f,13.5f,0xFF14263D)
-        circle(c,80f,100f,10.5f,0xFF1B4B89)
-        circle(c,80f,100f,7.5f,0xFF112941)
-        circle(c,77f,96f,3.6f,0xFF8BD5EF)
-        circle(c,84f,105f,2f,0xFF316EAA)
-        for(x in floatArrayOf(60f,100f)) {
+        circle(c,80f,100f,11.5f,0xFF36516D)
+        circle(c,80f,100f,10f,0xFF112941)
+        p.shader=RadialGradient(77f,97f,12f,intArrayOf(color(0xFF668EAA),color(0xFF214760),color(0xFF081525)),floatArrayOf(0f,0.44f,1f),Shader.TileMode.CLAMP); p.color=Color.WHITE; c.drawCircle(80f,100f,9f,p); p.shader=null
+        oval(c,74.5f,94f,79.5f,97.5f,0xB9C2E7F6)
+        circle(c,84f,105f,1.8f,0xFF316EAA)
+        for(x in ledColumns) {
             circle(c,x,91f,3.7f,0xFF8195AB); circle(c,x,91f,2.2f,0xFFE3EAF5)
             circle(c,x,109f,3.7f,0xFF8195AB); circle(c,x,109f,2.2f,0xFFE3EAF5)
         }
-        for(x in floatArrayOf(69f,80f,91f)) circle(c,x,116f,2.4f,0xFFEEF4FC)
+        for(x in lowerLeds) circle(c,x,116f,2.4f,0xFFEEF4FC)
         c.restore()
         // Subtle blue decorative light, not a real device-status indicator.
-        val alpha=(150+55*cos(theta)).toInt().coerceIn(0,255)
+        val alpha=(115+28*cos(theta)).toInt().coerceIn(0,255)
         circle(c,80f,57f,2.2f,(alpha.toLong() shl 24) or 0x2354D3)
         c.restore()
     }
