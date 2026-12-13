@@ -78,7 +78,7 @@ change(p,'    private val operatorChecks=linkedMapOf<String,Spinner>()','''    p
     private fun inputs()=listOf(expectedModel.text.toString().trim(),expectedSerial.text.toString().trim(),expectedFirmware.text.toString().trim())+
         operatorChecks.values.map{it.selectedItemPosition.toString()}''')
 change(p,'            if(report.isNotEmpty()) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,report)},"Share report"))','''            if(report.isNotEmpty()&&verifiedInputs==inputs()) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,report)},"Share report"))
-            else Toast.makeText(this,"Inputs changed. Run camera tests again before sharing.",Toast.LENGTH_LONG).show()''')
+            else Toast.makeText(this@IpcDiagnosticsActivity,"Inputs changed. Run camera tests again before sharing.",Toast.LENGTH_LONG).show()''')
 change(p,'        val ticket=++generation','        val ticket=++generation\n        verifiedInputs=null\n        val inputSnapshot=inputs()')
 change(p,'                report=formatted;result.text=formatted;loader.visibility=View.GONE;run.isEnabled=true;share.isEnabled=true','                verifiedInputs=inputSnapshot\n                report=formatted;result.text=formatted;loader.visibility=View.GONE;run.isEnabled=true;share.isEnabled=true')
 # Ensure temporary clip output is nonempty, finalized, and readable by the platform before claiming success.
