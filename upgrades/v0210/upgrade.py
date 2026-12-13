@@ -29,7 +29,7 @@ change(main,'        nav = horizontal().apply { setBackgroundColor(Color.WHITE);
             setBackgroundColor(Color.WHITE); elevation = dp(4).toFloat()
             gravity=android.view.Gravity.CENTER
             setPadding(dp(8),dp(4),dp(8),dp(4))
-            baselineAligned=false
+            setBaselineAligned(false)
         }''')
 change(main,'''            val item = column().apply { gravity=android.view.Gravity.CENTER; minimumHeight=dp(58); isFocusable=true; setOnClickListener { selectTab(i) }; contentDescription=name }
             val symbol = icon(listOf(R.drawable.ui_home,R.drawable.ui_devices,R.drawable.ui_person)[i]).apply { setPadding(dp(20),dp(4),dp(20),dp(4)); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO }; navIcons.add(symbol); item.addView(symbol,LinearLayout.LayoutParams(dp(64),dp(32)))
@@ -54,9 +54,9 @@ change(main,'''            val item = column().apply { gravity=android.view.Grav
             }
             navLabels.add(title)
             item.addView(title,LinearLayout.LayoutParams(-1,-2).apply { gravity=android.view.Gravity.CENTER_HORIZONTAL })
-            nav.addView(item,LinearLayout.LayoutParams(0,-1,1f))''')
+            nav.addView(item,LinearLayout.LayoutParams(0,-2,1f))''')
 # A wrap-content parent with match-parent children needs a definite minimum height.
-change(main,'            baselineAligned=false','            baselineAligned=false; minimumHeight=dp(72)')
+change(main,'            setBaselineAligned(false)','            setBaselineAligned(false); minimumHeight=dp(72)')
 change(main,'        buildHome(); buildDevices(); buildMe(); renderCameras(); selectTab(0)','''        buildHome(); buildDevices(); buildMe(); renderCameras(); selectTab(0)
         page.addOnLayoutChangeListener { _,l,t,r,b,ol,ot,oright,ob ->
             if(r-l!=oright-ol || b-t!=ob-ot) applyResponsiveSizing()
@@ -115,3 +115,124 @@ class UiSizingTest {
 ''')
 assert 'item.addView(title,LinearLayout.LayoutParams(-1,-2)' in s
 assert 'private fun openPoeCamera() { startActivity(Intent(this, PoeCameraActivity::class.java)) }' in s
+
+
+# Replace only the empty-state illustration, keeping existing actions intact.
+change(main,'''            val art=ImageView(this).apply { setImageResource(R.drawable.ui_empty); contentDescription="Camera illustration"; scaleType=ImageView.ScaleType.FIT_CENTER }
+            empty.addView(art,LinearLayout.LayoutParams(dp(156),dp(132))); empty.space(14)''','''            val art=AnimatedCameraView(this)
+            empty.addView(art,LinearLayout.LayoutParams(dp(160),dp(144))); empty.space(12)''')
+(src/'AnimatedCameraView.kt').write_text('''package com.aitronics.cctv
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.*
+import android.os.Build
+import android.view.View
+import android.view.animation.LinearInterpolator
+import kotlin.math.sin
+import kotlin.math.cos
+
+/** Decorative, resolution-independent PTZ camera. No actual scanning or network activity. */
+class AnimatedCameraView(context: Context): View(context) {
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect=RectF()
+    private val antenna=Path()
+    private var phase=0f
+    private var animator:ValueAnimator?=null
+    init {
+        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private fun syncAnimation() {
+        val enabled=Build.VERSION.SDK_INT<26 || ValueAnimator.areAnimatorsEnabled()
+        val visible=isAttachedToWindow && isShown && windowVisibility==VISIBLE && enabled
+        if(visible && animator==null) {
+            animator=ValueAnimator.ofFloat(0f,1f).apply {
+                duration=5400L
+                repeatCount=ValueAnimator.INFINITE
+                interpolator=LinearInterpolator()
+                addUpdateListener { phase=it.animatedValue as Float; invalidate() }
+                start()
+            }
+        } else if(!visible) stopAnimation()
+    }
+    private fun stopAnimation() {
+        animator?.cancel()
+        animator?.removeAllUpdateListeners()
+        animator=null
+        phase=0f
+        invalidate()
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); syncAnimation() }
+    override fun onDetachedFromWindow() { stopAnimation(); super.onDetachedFromWindow() }
+    override fun onWindowVisibilityChanged(visibility:Int) { super.onWindowVisibilityChanged(visibility); syncAnimation() }
+    override fun onVisibilityChanged(changedView:View,visibility:Int) { super.onVisibilityChanged(changedView,visibility); syncAnimation() }
+
+    private fun color(value:Long)=value.toInt()
+    private fun fill(c:Canvas,l:Float,t:Float,r:Float,b:Float,radius:Float,ink:Long) {
+        p.shader=null; p.style=Paint.Style.FILL; p.color=color(ink)
+        rect.set(l,t,r,b); c.drawRoundRect(rect,radius,radius,p)
+    }
+    private fun oval(c:Canvas,l:Float,t:Float,r:Float,b:Float,ink:Long) {
+        p.shader=null; p.style=Paint.Style.FILL; p.color=color(ink)
+        rect.set(l,t,r,b); c.drawOval(rect,p)
+    }
+    private fun gradient(c:Canvas,l:Float,t:Float,r:Float,b:Float,radius:Float,a:Long,z:Long) {
+        p.style=Paint.Style.FILL; p.color=Color.WHITE
+        p.shader=LinearGradient(l,t,r,b,color(a),color(z),Shader.TileMode.CLAMP)
+        rect.set(l,t,r,b); c.drawRoundRect(rect,radius,radius,p); p.shader=null
+    }
+    private fun circle(c:Canvas,x:Float,y:Float,r:Float,ink:Long) {
+        p.shader=null; p.style=Paint.Style.FILL; p.color=color(ink); c.drawCircle(x,y,r,p)
+    }
+    override fun onDraw(c:Canvas) {
+        super.onDraw(c)
+        val scale=minOf(width/160f,height/144f)
+        if(scale<=0f)return
+        c.save(); c.translate((width-160f*scale)/2,(height-144f*scale)/2); c.scale(scale,scale)
+        val theta=phase*2f*Math.PI.toFloat()
+        val pan=sin(theta)
+        // Soft brand-colored backdrop and calm, seamless scan indicator.
+        circle(c,80f,73f,62f,0xFFEAF2FF)
+        p.shader=null; p.style=Paint.Style.STROKE; p.strokeWidth=1.5f
+        p.strokeCap=Paint.Cap.ROUND; p.color=color(0xFFB7CEF7)
+        rect.set(23f,16f,137f,130f)
+        c.drawArc(rect,205f+pan*24f,38f,false,p)
+        c.drawArc(rect,25f+pan*24f,38f,false,p)
+        p.style=Paint.Style.FILL
+        oval(c,43f,128f,117f,136f,0x1D2354D3)
+        // Mounting bracket and antenna remain stationary.
+        gradient(c,109f,22f,128f,65f,7f,0xFFFDFEFF,0xFFBCCBDE)
+        circle(c,118f,29f,2f,0xFF91A4BB); circle(c,118f,58f,2f,0xFF91A4BB)
+        gradient(c,86f,16f,122f,29f,7f,0xFFFFFFFF,0xFFB5C5D9)
+        antenna.reset(); antenna.moveTo(51f,43f); antenna.lineTo(32f,13f)
+        p.color=color(0xFFB5C5D8); p.strokeWidth=6f; p.strokeCap=Paint.Cap.ROUND; p.style=Paint.Style.STROKE; c.drawPath(antenna,p)
+        p.color=color(0xFFFDFEFF); p.strokeWidth=3.5f; c.drawPath(antenna,p); p.style=Paint.Style.FILL
+        // Fixed white weatherproof body.
+        gradient(c,61f,15f,99f,36f,9f,0xFFFFFFFF,0xFFD1DCEB)
+        gradient(c,39f,29f,121f,79f,23f,0xFFFFFFFF,0xFFC3D0E1)
+        fill(c,43f,67f,117f,82f,7f,0xFF95A9C2)
+        fill(c,47f,71f,113f,82f,5f,0xFF26364C)
+        // PTZ head: lens and LED assembly move as one rigid module.
+        c.save(); c.translate(pan*8f,0f)
+        gradient(c,43f,77f,117f,126f,22f,0xFF344257,0xFF101B2B)
+        gradient(c,53f,81f,107f,121f,15f,0xFF263B51,0xFF0E1727)
+        circle(c,80f,100f,16f,0xFF8190A5)
+        circle(c,80f,100f,13.5f,0xFF14263D)
+        circle(c,80f,100f,10.5f,0xFF1B4B89)
+        circle(c,80f,100f,7.5f,0xFF112941)
+        circle(c,77f,96f,3.6f,0xFF8BD5EF)
+        circle(c,84f,105f,2f,0xFF316EAA)
+        for(x in floatArrayOf(60f,100f)) {
+            circle(c,x,91f,3.7f,0xFF8195AB); circle(c,x,91f,2.2f,0xFFE3EAF5)
+            circle(c,x,109f,3.7f,0xFF8195AB); circle(c,x,109f,2.2f,0xFFE3EAF5)
+        }
+        for(x in floatArrayOf(69f,80f,91f)) circle(c,x,116f,2.4f,0xFFEEF4FC)
+        c.restore()
+        // Subtle blue decorative light, not a real device-status indicator.
+        val alpha=(150+55*cos(theta)).toInt().coerceIn(0,255)
+        circle(c,80f,57f,2.2f,(alpha.toLong() shl 24) or 0x2354D3)
+        c.restore()
+    }
+}
+''')
+assert 'AnimatedCameraView(this)' in main.read_text()
