@@ -16,7 +16,7 @@ xml=root/'app/src/main/res/xml'; xml.mkdir(exist_ok=True)
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors><certificates src="system"/></trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="false">
+    <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">192.168.1.88</domain>
         <trust-anchors><certificates src="system"/><certificates src="user"/></trust-anchors>
     </domain-config>
@@ -69,6 +69,7 @@ import java.io.ByteArrayInputStream
 
 /** Camera-owned web UI, not a guessed login API. TLS errors always fail closed. */
 class CameraWebActivity:Activity() {
+    companion object { private var webDirectoryReady=false }
     private lateinit var host:String
     private lateinit var cm:ConnectivityManager
     private lateinit var page:FrameLayout
@@ -139,7 +140,9 @@ class CameraWebActivity:Activity() {
             if(!cm.bindProcessToNetwork(n)) throw IllegalStateException("Network unavailable")
             bound=true
             if(web==null) {
-                if(Build.VERSION.SDK_INT>=28) WebView.setDataDirectorySuffix("cameraweb")
+                if(Build.VERSION.SDK_INT>=28 && !webDirectoryReady) {
+                    WebView.setDataDirectorySuffix("cameraweb"); webDirectoryReady=true
+                }
                 val view=WebView(this); web=view
                 view.settings.apply {
                     javaScriptEnabled=true; domStorageEnabled=true
@@ -171,8 +174,11 @@ class CameraWebActivity:Activity() {
     }
     private fun blocked()=WebResourceResponse("text/plain","UTF-8",403,"Blocked",emptyMap(),ByteArrayInputStream(ByteArray(0)))
     private val client=object:WebViewClient(){
-        override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean =
-            !CameraWebPolicy.allowed(request.url.toString(),host)
+        override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean {
+            if(CameraWebPolicy.allowed(request.url.toString(),host)) return false
+            if(request.isForMainFrame) showError("Camera requested an insecure or different address. AItronics blocked it.")
+            return true
+        }
         override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):WebResourceResponse? =
             if(CameraWebPolicy.allowed(request.url.toString(),host)) null else blocked()
         override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?) {
