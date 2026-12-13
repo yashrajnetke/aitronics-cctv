@@ -107,3 +107,76 @@ class ProductionRegressionTest {
     }
 }
 ''')
+
+# Reuse the discovery receive buffer; reset packet length before each receive.
+p=src/'LanDiscovery.kt'
+change(p,'            while (results.size < 100) {','''            val buffer=ByteArray(32768)
+            val response=DatagramPacket(buffer,buffer.size)
+            while (results.size < 100) {''')
+change(p,'                val buffer = ByteArray(32768)\n                val response = DatagramPacket(buffer, buffer.size)','                response.length=buffer.size')
+# Calculate identical animation phase coefficients once per frame, not for each mesh vertex.
+p=src/'RobotMotion.kt'
+change(p,'    fun deform(x:Float,y:Float,phase:Float,out:FloatArray,index:Int) {','''    private data class Phase(val phase:Float,val waveCos:Float,val waveSin:Float,val headCos:Float,val headSin:Float,val blink:Float)
+    @Volatile private var cachedPhase:Phase?=null
+    private fun coefficients(phase:Float):Phase{
+        cachedPhase?.let{if(it.phase==phase)return it}
+        val t=phase*2f*PI.toFloat()
+        val envelope=0.5f*(1f-cos(t))
+        val wave=0.19f*sin(3f*t)*envelope
+        val angle=0.055f*sin(t)
+        return Phase(phase,cos(wave)-1f,sin(wave),cos(angle)-1f,sin(angle),
+            (0.5f+0.5f*cos(t-PI.toFloat())).pow(36)).also{cachedPhase=it}
+    }
+    fun deform(x:Float,y:Float,phase:Float,out:FloatArray,index:Int) {''')
+change(p,'''        val t=phase*2f*PI.toFloat()
+        // Two gentle waves, with a smooth envelope and stationary shoulder.
+        val envelope=0.5f*(1f-cos(t))
+        val wave=0.19f*sin(3f*t)*envelope''','''        val c=coefficients(phase)
+        // Two gentle waves, with a smooth envelope and stationary shoulder.''')
+change(p,'        var dx=((cos(wave)-1f)*armX-sin(wave)*armY)*arm','        var dx=(c.waveCos*armX-c.waveSin*armY)*arm')
+change(p,'        var dy=(sin(wave)*armX+(cos(wave)-1f)*armY)*arm','        var dy=(c.waveSin*armX+c.waveCos*armY)*arm')
+change(p,'        val angle=0.055f*sin(t)\n        val hx=x-157f; val hy=y-202f','        val hx=x-157f; val hy=y-202f')
+change(p,'        dx+=((cos(angle)-1f)*hx-sin(angle)*hy)*head','        dx+=(c.headCos*hx-c.headSin*hy)*head')
+change(p,'        dy+=(sin(angle)*hx+(cos(angle)-1f)*hy)*head','        dy+=(c.headSin*hx+c.headCos*hy)*head')
+change(p,'        val blink=(0.5f+0.5f*cos(t-PI.toFloat())).pow(36)','        val blink=c.blink')
+# Reject callbacks from a WebView that was replaced during reload.
+p=src/'CameraWebActivity.kt'
+change(p,'            if(CameraWebPolicy.allowed(request.url.toString(),host)) return false','            if(web!==view||failed)return true\n            if(CameraWebPolicy.allowed(request.url.toString(),host)) return false')
+# Prevent background WebView work where supported, retaining current login session.
+change(p,'    override fun onBackPressed() {','''    override fun onPause(){web?.onPause();super.onPause()}
+    override fun onResume(){super.onResume();web?.onResume()}
+    override fun onBackPressed() {''')
+(tests/'AnimationCacheRegressionTest.kt').write_text('''package com.aitronics.cctv
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.*
+class AnimationCacheRegressionTest{
+    private fun reference(x:Float,y:Float,p:Float):FloatArray{
+        fun smooth(a:Float,b:Float,x:Float):Float{val t=((x-a)/(b-a)).coerceIn(0f,1f);return t*t*(3f-2f*t)}
+        val t=p*2f*PI.toFloat()
+        val wave=0.19f*sin(3f*t)*(0.5f*(1f-cos(t)))
+        val arm=(1f-smooth(46f,79f,x))*smooth(120f,145f,y)*(1f-smooth(218f,245f,y))
+        var dx=((cos(wave)-1f)*(x-72f)-sin(wave)*(y-222f))*arm
+        var dy=(sin(wave)*(x-72f)+(cos(wave)-1f)*(y-222f))*arm
+        val head=smooth(37f,68f,x)*(1f-smooth(178f,213f,y))
+        val a=0.055f*sin(t)
+        dx+=((cos(a)-1f)*(x-157f)-sin(a)*(y-202f))*head
+        dy+=(sin(a)*(x-157f)+(cos(a)-1f)*(y-202f))*head
+        val blink=(0.5f+0.5f*cos(t-PI.toFloat())).pow(36)
+        val eyes=max(1f-smooth(3f,15f,abs(x-86f)),1f-smooth(3f,15f,abs(x-171f)))
+        val eyeY=1f-smooth(4f,13f,abs(y-79f))
+        dy-=0.68f*(y-79f)*eyes*eyeY*blink
+        return floatArrayOf(x+dx,y+dy)
+    }
+    @Test fun cachedFrameMatchesOriginalGeometry(){
+        val actual=FloatArray(2)
+        for(i in 0..40){
+            val phase=i/40f
+            for(y in 0..320 step 8)for(x in 0..280 step 8){
+                RobotMotion.deform(x.toFloat(),y.toFloat(),phase,actual,0)
+                assertArrayEquals(reference(x.toFloat(),y.toFloat(),phase),actual,.001f)
+            }
+        }
+    }
+}
+''')
