@@ -26,7 +26,6 @@ internal object CameraSetupGate {
     fun choose(activity:Activity,origin:URI?,onReady:()->Unit,onCancel:()->Unit={}){
         if(activity.isFinishing || activity.isDestroyed)return
         AlertDialog.Builder(activity).setTitle("Set up your device")
-            .setMessage("Is this a new camera or a device you have already set up? AItronics will never create a password or activate a camera automatically.")
             .setItems(arrayOf("New device — create username and password","Already set up — sign in","Locked or forgotten password")){_,i->
                 when(i){
                     0->activation(activity,origin,onReady,onCancel)
