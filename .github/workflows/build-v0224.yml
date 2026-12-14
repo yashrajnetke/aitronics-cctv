@@ -1,0 +1,169 @@
+name: Build AItronics v0.2.24 one tap camera
+on:
+  push:
+    branches: [fix/v0.2.24-one-tap-camera]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify baseline and apply source upgrade
+        shell: bash
+        run: |
+          echo '69c131589231bd06ec2848ccc528aa83369204193173329d202891d680dfaa64  AItronics-v0.2.6-source.zip' | sha256sum -c -
+          unzip -q AItronics-v0.2.6-source.zip -d build-source
+          cd build-source/AItronics
+          find app/src/main/res -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v027/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum app/src/main/java/com/aitronics/cctv/PoeCameraActivity.kt app/src/main/java/com/aitronics/cctv/PoeConfig.kt > /tmp/poe-baseline.sha256
+          cd ../..
+          python3 upgrades/v028/upgrade.py build-source/AItronics
+          python3 upgrades/v029/upgrade.py build-source/AItronics
+          python3 upgrades/v0210/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/poe-baseline.sha256
+          cp app/src/main/java/com/aitronics/cctv/PoeCameraActivity.kt /tmp/poe-before-loading.kt
+          sha256sum app/src/main/java/com/aitronics/cctv/PoeConfig.kt > /tmp/poe-config.sha256
+          cd ../..
+          python3 upgrades/v0211/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/poe-config.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('app/src/main/java/com/aitronics/cctv/PoeCameraActivity.kt').read_text()
+          for line in [
+              '    private lateinit var networkLoading: RobotLoadingPanel',
+              '        networkLoading=RobotLoadingPanel(this).apply { setMessage("Checking camera connection…"); visibility=View.GONE }',
+              '        add(networkLoading)',
+              '        networkLoading.visibility=View.VISIBLE',
+              '                networkLoading.visibility=View.GONE',
+          ]:
+              assert s.count(line+'\n')==1
+              s=s.replace(line+'\n','')
+          assert s==Path('/tmp/poe-before-loading.kt').read_text(), 'PoE behavior changed'
+          print('PoE network logic unchanged')
+          PY
+          sha256sum app/src/main/java/com/aitronics/cctv/MainActivity.kt app/src/main/java/com/aitronics/cctv/PoeCameraActivity.kt app/src/main/res/drawable-nodpi/loading_robot.webp > /tmp/robot-baseline.sha256
+          cd ../..
+          python3 upgrades/v0212/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sed -i '/MainActivity.kt$/d' /tmp/robot-baseline.sha256
+          sha256sum -c /tmp/robot-baseline.sha256
+          cd ../..
+          python3 upgrades/v0213/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/poe-config.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          sha256sum app/src/main/java/com/aitronics/cctv/CameraWebActivity.kt app/src/main/java/com/aitronics/cctv/CameraWebPolicy.kt app/src/main/java/com/aitronics/cctv/RobotLoadingPanel.kt app/src/main/java/com/aitronics/cctv/PoeConfig.kt > /tmp/diagnostic-baseline.sha256
+          cd ../..
+          python3 upgrades/v0214/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/diagnostic-baseline.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          sha256sum app/src/main/java/com/aitronics/cctv/PoeCameraActivity.kt app/src/main/java/com/aitronics/cctv/IpcDiagnosticsActivity.kt > /tmp/live-tools-baseline.sha256
+          cd ../..
+          python3 upgrades/v0215/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/live-tools-baseline.sha256
+          sha256sum -c /tmp/diagnostic-baseline.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0216/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/live-tools-baseline.sha256
+          sha256sum -c /tmp/diagnostic-baseline.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0217/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/live-tools-baseline.sha256
+          sha256sum -c /tmp/diagnostic-baseline.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0218/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          grep 'PoeCameraActivity.kt$' /tmp/live-tools-baseline.sha256 | sha256sum -c -
+          sha256sum -c /tmp/diagnostic-baseline.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          sha256sum app/src/main/java/com/aitronics/cctv/PoeCameraActivity.kt app/src/main/java/com/aitronics/cctv/ArticulatedRobotView.kt app/src/main/java/com/aitronics/cctv/RobotLoadingPanel.kt app/src/main/java/com/aitronics/cctv/MultiCameraActivity.kt app/src/main/AndroidManifest.xml app/src/main/res/drawable-nodpi/loading_robot.webp > /tmp/frozen-scope.sha256
+          cd ../..
+          python3 upgrades/v0219/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/frozen-scope.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0220/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          sha256sum -c /tmp/frozen-scope.sha256
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0221/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          grep -v 'AndroidManifest.xml$' /tmp/frozen-scope.sha256 | sha256sum -c -
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0222/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          grep -v 'AndroidManifest.xml$' /tmp/frozen-scope.sha256 | sha256sum -c -
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0223/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          grep -v 'AndroidManifest.xml$' /tmp/frozen-scope.sha256 | sha256sum -c -
+          sha256sum -c /tmp/ui-baseline.sha256
+          cd ../..
+          python3 upgrades/v0224/upgrade.py build-source/AItronics
+          cd build-source/AItronics
+          grep -v 'AndroidManifest.xml$' /tmp/frozen-scope.sha256 | sha256sum -c -
+          sha256sum -c /tmp/ui-baseline.sha256
+          echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check Android SDK
+        shell: bash
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -d "$ANDROID_HOME/build-tools/35.0.0" ]]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
+            test -n "$SDKMANAGER"
+            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile and test
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Verify APK package, version, signature and checksum
+        shell: bash
+        run: |
+          mkdir -p output
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" output/AItronics-v0.2.24-debug.apk
+          cd output
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging AItronics-v0.2.24-debug.apk > apk-info.txt
+          grep -F "name='com.aitronics.cctv' versionCode='26' versionName='0.2.24'" apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs AItronics-v0.2.24-debug.apk > signature.txt
+          sha256sum AItronics-v0.2.24-debug.apk > SHA256SUMS.txt
+          echo "$GITHUB_SHA" > commit.txt
+          wc -c AItronics-v0.2.24-debug.apk > size.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AItronics-v0.2.24-debug
+          path: output/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v0224-test-reports
+          path: build-source/AItronics/app/build/reports/tests/
+          if-no-files-found: ignore
