@@ -1,9 +1,9 @@
-name: Build AItronics v0.2.6 APK
+name: Build AItronics v0.2.29 APK
 on:
   push:
     branches: [main]
     paths:
-      - AItronics-v0.2.6-source.zip
+      - AItronics-v0.2.29-source.zip
       - .github/workflows/build-android-archive.yml
   workflow_dispatch:
 permissions:
@@ -17,9 +17,9 @@ jobs:
       - name: Extract exact Android source
         shell: bash
         run: |
-          test -f AItronics-v0.2.6-source.zip
+          test -f AItronics-v0.2.29-source.zip
           mkdir -p build-source
-          unzip -q AItronics-v0.2.6-source.zip -d build-source
+          unzip -q AItronics-v0.2.29-source.zip -d build-source
           ROOT=$(find build-source -name settings.gradle.kts -print -quit)
           test -n "$ROOT"
           echo "PROJECT_DIR=$(dirname "$ROOT")" >> "$GITHUB_ENV"
@@ -48,11 +48,11 @@ jobs:
       - name: Verify APK exists and record checksum
         run: |
           mkdir -p output
-          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" output/AItronics-v0.2.6-debug.apk
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" output/AItronics-v0.2.29-debug.apk
           cd output
-          sha256sum AItronics-v0.2.6-debug.apk > SHA256SUMS.txt
+          sha256sum AItronics-v0.2.29-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AItronics-v0.2.6-debug
+          name: AItronics-v0.2.29-debug
           path: output/
           if-no-files-found: error
