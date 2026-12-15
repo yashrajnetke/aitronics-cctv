@@ -25,6 +25,8 @@ class RouterActivity : Activity() {
     private var snapshot: RouterSnapshot? = null
     private var endpoint: URI? = null
     private var busy = false
+    private var activityMode = false
+    private var updatedAt = 0L
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     private fun text(value: String, size: Float) = TextView(this).apply {
         text = value; textSize = size; setTextColor(Color.rgb(24, 37, 61)); setPadding(0, dp(5), 0, dp(5))
@@ -41,7 +43,13 @@ class RouterActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(body) })
         body.add(text("Router dashboard", 26f))
         body.add(text("OpenWrt / LuCI • HTTPS connection", 15f))
-        body.add(action("Connect / refresh") { if (!busy) connectDialog() })
+        body.add(action("Connect / refresh devices") { if (!busy) connectDialog(false) })
+        body.add(action("Live network activity") {
+            if (!busy) AlertDialog.Builder(this).setTitle("Read router activity?")
+                .setMessage("With your router account, AItronics will read current connection metadata and up to 500 existing system log entries to show DNS queries for known devices. Other log entries are discarded. Only use this on a network you administer with users' consent.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Connect") { _, _ -> connectDialog(true) }.show()
+        })
+        body.add(action("Show device list") { activityMode = false; updateSummary(); render() })
         body.add(action("Router administration page") {
             val uri = endpoint
             if (uri == null) Toast.makeText(this, "Connect to a router first", Toast.LENGTH_SHORT).show()
@@ -49,7 +57,7 @@ class RouterActivity : Activity() {
                 .onFailure { Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show() }
         })
         summary = text("Connect to an OpenWrt router to read its client inventory.", 16f); body.add(summary)
-        filter = field("Search name, IP or MAC"); body.add(filter)
+        filter = field("Search device, IP, MAC or domain"); body.add(filter)
         filter.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render() }
@@ -57,7 +65,7 @@ class RouterActivity : Activity() {
         })
         list = column(); body.add(list)
     }
-    private fun connectDialog() {
+    private fun connectDialog(includeActivity: Boolean) {
         val fields = column().apply { setPadding(dp(20), 0, dp(20), 0) }
         val address = field("https://192.168.1.1").apply {
             setText(endpoint?.let { "https://${it.rawAuthority}" } ?: "")
@@ -79,12 +87,12 @@ class RouterActivity : Activity() {
                 }
                 val name = user.text.toString().trim(); val secret = password.text.toString()
                 if (name.isEmpty() || secret.isEmpty()) { password.error = "Enter username and password"; return@setOnClickListener }
-                password.text.clear(); dialog.dismiss(); load(uri, name, secret)
+                password.text.clear(); dialog.dismiss(); load(uri, name, secret, includeActivity)
             }
         }
         dialog.show()
     }
-    private fun load(uri: URI, user: String, password: String) {
+    private fun load(uri: URI, user: String, password: String, includeActivity: Boolean) {
         val cm = getSystemService(ConnectivityManager::class.java)
         val network = (listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()).distinct().firstOrNull {
             val c = cm.getNetworkCapabilities(it)
@@ -95,17 +103,14 @@ class RouterActivity : Activity() {
         busy = true; summary.text = "Reading router inventory…"
         worker.execute {
             val result = runCatching {
-                OpenWrtRouter(HttpsRouterTransport { network.openConnection(it.toURL()) as HttpURLConnection }).read(uri, user, password)
+                OpenWrtRouter(HttpsRouterTransport { network.openConnection(it.toURL()) as HttpURLConnection }).read(uri, user, password, includeActivity)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 busy = false
                 result.onSuccess {
-                    endpoint = uri; snapshot = it
-                    val time = java.text.DateFormat.getTimeInstance().format(java.util.Date())
-                    summary.text = "${it.model ?: "OpenWrt router"} • ${uri.host}\n${it.hosts.size} known devices • Updated $time\nLeases can include offline devices." +
-                        "\nWAN ${it.wanUp?.let { up -> if (up) "up" else "down" } ?: "unknown"} • Uptime ${it.uptime?.let { seconds -> "${seconds / 3600}h ${(seconds % 3600) / 60}m" } ?: "unknown"}" +
-                        if (it.warnings.isEmpty()) "" else "\n${it.warnings.joinToString()}"
+                    endpoint = uri; snapshot = it; activityMode = includeActivity; updatedAt = System.currentTimeMillis()
+                    updateSummary()
                     render()
                 }.onFailure {
                     summary.text = "Connection failed. Check HTTPS certificate trust, address, credentials and router permissions. ${it.message ?: "Router unavailable"}"
@@ -113,12 +118,65 @@ class RouterActivity : Activity() {
             }
         }
     }
+    private fun size(bytes: Long?): String {
+        if (bytes == null) return "Unavailable"
+        return when {
+            bytes >= 1_000_000_000 -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1e9)
+            bytes >= 1_000_000 -> String.format(java.util.Locale.US, "%.2f MB", bytes / 1e6)
+            bytes >= 1_000 -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1e3)
+            else -> "$bytes B"
+        }
+    }
+    private fun updateSummary() {
+        val s = snapshot ?: return
+        val time = java.text.DateFormat.getTimeInstance().format(java.util.Date(updatedAt))
+        summary.text = "${s.model ?: "OpenWrt router"} • ${endpoint?.host}\n${s.hosts.size} known devices • Updated $time" +
+            "\nWAN ${s.wanUp?.let { if (it) "up" else "down" } ?: "unknown"}" +
+            if (activityMode) "\nWAN received ${size(s.activity?.wanRx)} • sent ${size(s.activity?.wanTx)}\nInterface counters since reset; not a billing total."
+            else "\nLeases can include offline devices."
+        if (s.warnings.isNotEmpty()) summary.append("\n${s.warnings.joinToString()}")
+    }
+    private fun renderActivity(s: RouterSnapshot, query: String) {
+        val data = s.activity
+        val prefs = getSharedPreferences("router_labels", MODE_PRIVATE)
+        fun name(host: RouterHost) = prefs.getString(host.mac, null) ?: host.name
+        list.add(text("Current connections", 21f))
+        if (data?.flows == null) list.add(text("Connection counters are unavailable. Check LuCI permissions.", 15f))
+        else {
+            val groups = data.flows.groupBy { it.device }
+            for ((host, flows) in groups) {
+                val total = flows.mapNotNull { it.bytes }.fold(0L) { a, b -> if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b }
+                val detail = "${name(host)} • ${host.addresses.joinToString()} • ${size(total)}"
+                if (detail.contains(query, true) || flows.any { it.destination.contains(query, true) }) {
+                    list.add(text("$detail\n${flows.size} tracked connections", 16f))
+                }
+            }
+            list.add(text("Bytes cover currently tracked flows in both directions. Zero can mean accounting is disabled. LAN traffic may be included.", 14f))
+            val matching = data.flows.filter { "${name(it.device)} ${it.destination} ${it.protocol} ${it.port ?: ""}".contains(query, true) }
+            for (f in matching.take(150)) list.add(text("${name(f.device)} → ${f.destination}${f.port?.let { ":$it" } ?: ""} • ${f.protocol} • ${size(f.bytes)}", 15f))
+            if (matching.size > 150) list.add(text("Showing first 150 connections. Search to narrow results.", 14f))
+            if (matching.isEmpty()) list.add(text("No matching tracked connections.", 15f))
+        }
+        list.add(text("Recent DNS requests", 21f))
+        if (data?.dns == null) list.add(text("Router log access is unavailable.", 15f))
+        else {
+            list.add(text("Only domains present in existing dnsmasq logs appear. Encrypted DNS and cached lookups may be missing. A lookup does not prove a visit. Message contents and full URLs are not shown.", 14f))
+            val events = data.dns.filter { "${name(it.device)} ${it.domain}".contains(query, true) }
+            for (e in events.take(100)) {
+                val time = if (e.time > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(e.time)) else "Unknown time"
+                list.add(text("${name(e.device)} • ${e.domain}\n$time", 15f))
+            }
+            if (events.isEmpty()) list.add(text("No matching DNS queries in the last 500 log entries.", 15f))
+        }
+    }
     private fun render() {
         if (!::list.isInitialized || !::filter.isInitialized) return
         list.removeAllViews()
         val query = filter.text.toString().trim()
         val prefs = getSharedPreferences("router_labels", MODE_PRIVATE)
-        val hosts = snapshot?.hosts ?: return
+        val current = snapshot ?: return
+        if (activityMode) { renderActivity(current, query); return }
+        val hosts = current.hosts
         for (host in hosts) {
             val name = prefs.getString(host.mac, null) ?: host.name
             val details = "$name ${host.mac} ${host.addresses.joinToString()}"

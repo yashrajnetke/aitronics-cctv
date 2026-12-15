@@ -7,7 +7,7 @@ import java.util.Locale
 
 /** Router data is reported as observed or leased. A lease alone does not prove a host is online. */
 data class RouterHost(val mac: String, val name: String, val addresses: List<String>, val wifi: Boolean, val signal: Int?)
-data class RouterSnapshot(val model: String?, val hosts: List<RouterHost>, val warnings: List<String>, val uptime: Long?, val wanUp: Boolean?)
+data class RouterSnapshot(val model: String?, val hosts: List<RouterHost>, val warnings: List<String>, val uptime: Long?, val wanUp: Boolean?, val activity: RouterActivityData? = null)
 
 object RouterInventory {
     private val macPattern = Regex("[0-9A-F]{2}(:[0-9A-F]{2}){5}")

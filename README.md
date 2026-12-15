@@ -28,3 +28,9 @@ The dashboard combines DHCP leases, host hints and, when permitted, wireless ass
 A DHCP lease or host hint can remain after a device disconnects. Only Wi-Fi association results indicate a current wireless association. The inventory may omit static or otherwise unseen clients. Router settings can be opened in the router's administration page. This release does not change firewall rules or control arbitrary devices. Other router brands require their own adapters.
 
 The OpenWrt RPC methods follow the upstream rpcd and LuCI implementations at https://github.com/openwrt/rpcd and https://github.com/openwrt/luci. Physical router testing remains necessary.
+
+## Network activity (0.2.31)
+
+On the router dashboard, select **Live network activity**, review the disclosure, and sign in with an authorized OpenWrt/LuCI account over trusted HTTPS. Refresh by selecting the action again. The view reads WAN interface byte counters, currently tracked connections for known clients, and matching DNS queries from the last 500 existing router log entries. Search by device, destination IP or domain.
+
+WAN counters reset when the interface resets and may differ from ISP billing. Connection bytes are bidirectional and cover current flows only. DNS names appear only if dnsmasq query logging is already enabled and the account can read logs. DNS lookups do not prove a page was visited. Encrypted DNS, cached queries, other DNS servers and unavailable accounting limit visibility. HTTPS paths, search terms and message contents are not available. No traffic interception or logging configuration is performed. Router activity is held in memory for the view and refreshed only on request.

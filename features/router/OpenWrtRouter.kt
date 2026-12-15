@@ -21,7 +21,7 @@ class OpenWrtRouter(private val transport: RouterTransport) {
         return result.optJSONObject(1) ?: JSONObject()
     }
 
-    fun read(endpoint: URI, username: String, password: String): RouterSnapshot {
+    fun read(endpoint: URI, username: String, password: String, includeActivity: Boolean = false): RouterSnapshot {
         require(username.isNotBlank() && password.isNotEmpty()) { "Enter your router username and password" }
         val login = call(endpoint, anonymous, "session", "login", JSONObject().put("username", username).put("password", password))
         val session = login.optString("ubus_rpc_session")
@@ -46,7 +46,18 @@ class OpenWrtRouter(private val transport: RouterTransport) {
                 val rows = optional("iwinfo", "assoclist", JSONObject().put("device", device))?.optJSONArray("results")
                 if (rows != null) for (j in 0 until rows.length()) rows.optJSONObject(j)?.let { stations.put(it) }
             }
-            return RouterSnapshot(model, RouterInventory.merge(leases, hints, stations), warnings, uptime, wanUp)
+            val hosts = RouterInventory.merge(leases, hints, stations)
+            val activity = if (includeActivity) {
+                val flows = optional("luci", "getConntrackList")?.optJSONArray("result")?.let { RouterTraffic.flows(it, hosts) }
+                // Request only a bounded, non-streaming snapshot. Other log entries are discarded.
+                val dns = optional("log", "read", JSONObject().put("stream", false).put("lines", 500))
+                    ?.optJSONArray("log")?.let { RouterTraffic.dns(it, hosts) }
+                val device = wan?.optString("l3_device")?.takeIf { it.matches(Regex("[a-zA-Z0-9_.:@-]{1,64}")) }
+                val stats = device?.let { optional("network.device", "status", JSONObject().put("name", it)) }?.optJSONObject("statistics")
+                fun counter(key: String): Long? = stats?.takeIf { it.has(key) && !it.isNull(key) }?.optLong(key, -1)?.takeIf { it >= 0 }
+                RouterActivityData(flows, dns, counter("rx_bytes"), counter("tx_bytes"))
+            } else null
+            return RouterSnapshot(model, hosts, warnings, uptime, wanUp, activity)
         } finally {
             runCatching { call(endpoint, session, "session", "destroy", JSONObject().put("ubus_rpc_session", session)) }
         }

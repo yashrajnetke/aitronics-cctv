@@ -1,0 +1,64 @@
+name: Build AItronics v0.2.31 network activity
+on:
+  push:
+    branches:
+      - feature/v0.2.31-network-activity
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Check Android SDK
+        shell: bash
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -d "$ANDROID_HOME/build-tools/35.0.0" ]]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
+            test -n "$SDKMANAGER"
+            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Verify archive and apply source upgrades
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum AItronics-v0.2.6-source.zip | grep -F 69c131589231bd06ec2848ccc528aa83369204193173329d202891d680dfaa64
+          unzip -q AItronics-v0.2.6-source.zip -d build-source
+          for version in 027 028 029 0210 0211 0212 0213 0214 0215 0216 0217 0218 0219 0220 0221 0222 0223 0224 0225 0226 0227 0228 0229 0230 0231; do
+            python3 upgrades/v${version}/upgrade.py build-source/AItronics
+          done
+      - name: Compile and test
+        run: gradle --no-daemon -p build-source/AItronics :app:assembleDebug :app:testDebugUnitTest
+      - name: Verify APK, signature, and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cp build-source/AItronics/app/build/outputs/apk/debug/app-debug.apk output/AItronics-v0.2.31-debug.apk
+          cd output
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging AItronics-v0.2.31-debug.apk > apk-info.txt
+          grep -F "name='com.aitronics.cctv' versionCode='33' versionName='0.2.31'" apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs AItronics-v0.2.31-debug.apk > signature.txt
+          sha256sum AItronics-v0.2.31-debug.apk > SHA256SUMS.txt
+          echo "$GITHUB_SHA" > commit.txt
+          wc -c AItronics-v0.2.31-debug.apk > size.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AItronics-v0.2.31-debug
+          path: output/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v0231-test-reports
+          path: build-source/AItronics/app/build/reports/tests/
+          if-no-files-found: ignore
