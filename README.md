@@ -17,3 +17,14 @@ The feature/v0.2.29-router-devices branch has a GitHub Actions workflow that app
 ## Limitations
 
 Generic device control, router administration, and discovery of clients that expose no supported LAN service are not implemented. Camera stream viewing requires a compatible ONVIF/RTSP stream and authorized camera credentials.
+
+
+## Router dashboard 0.2.30
+
+The Home screen includes a **Router dashboard** for OpenWrt with LuCI and ubus enabled. Connect to the router's trusted HTTPS IPv4 address and enter an account with read access to luci-rpc.getDHCPLeases and getHostHints. The app does not save the password. The router must expose /ubus over HTTPS and its certificate must be trusted by Android.
+
+The dashboard combines DHCP leases, host hints and, when permitted, wireless associations. It displays MAC addresses, available IP addresses, Wi-Fi signal, router model, uptime and WAN status when returned. Search and local labels work on the device. Refresh asks for credentials again. Optional fields may be unavailable with restricted accounts.
+
+A DHCP lease or host hint can remain after a device disconnects. Only Wi-Fi association results indicate a current wireless association. The inventory may omit static or otherwise unseen clients. Router settings can be opened in the router's administration page. This release does not change firewall rules or control arbitrary devices. Other router brands require their own adapters.
+
+The OpenWrt RPC methods follow the upstream rpcd and LuCI implementations at https://github.com/openwrt/rpcd and https://github.com/openwrt/luci. Physical router testing remains necessary.
