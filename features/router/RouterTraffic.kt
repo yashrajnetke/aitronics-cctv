@@ -44,7 +44,7 @@ object RouterTraffic {
             val protocol = row.optString("layer4", "unknown").lowercase(Locale.ROOT).take(16)
             result.add(RouterFlow(owner, dest, protocol, port, bytes))
         }
-        return result.sortedWith(compareBy<RouterFlow> { it.device.name }.thenByDescending { it.bytes ?: -1 })
+        return result.sortedWith(compareBy<RouterFlow> { it.device.name }.thenByDescending { it.bytes ?: -1L })
     }
     private val query = Regex("""(?:^|\s)dnsmasq(?:\[\d+\])?:\s+query\[[A-Za-z0-9]+]\s+([A-Za-z0-9_.-]{1,253})\s+from\s+([0-9a-fA-F:.]+)(?:\s|$)""")
     fun dns(rows: JSONArray, hosts: List<RouterHost>): List<RouterDnsEvent> {
